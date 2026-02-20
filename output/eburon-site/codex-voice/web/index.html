@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Eburon Codex Voice</title>
+    <meta
+      name="description"
+      content="Talk directly to Codex from Eburon with live logs and optional voice input."
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="./app.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="topbar">
+        <div>
+          <p class="eyebrow">Eburon AI</p>
+          <h1>Codex Voice Console</h1>
+        </div>
+        <div class="status-wrap">
+          <span class="dot" id="statusDot"></span>
+          <span id="statusText">Idle</span>
+        </div>
+      </header>
+
+      <section class="chat" id="chat"></section>
+
+      <details class="logs">
+        <summary>Task Logs</summary>
+        <pre id="logs"></pre>
+      </details>
+
+      <form id="composer" class="composer">
+        <textarea
+          id="messageInput"
+          placeholder="Ask Codex to build, debug, or review something..."
+          rows="2"
+          maxlength="4000"
+        ></textarea>
+
+        <div class="actions">
+          <button type="button" id="voiceBtn" class="btn btn-ghost">Voice</button>
+          <button type="submit" id="sendBtn" class="btn btn-primary">Send</button>
+        </div>
+      </form>
+    </div>
+
+    <template id="messageTemplate">
+      <article class="msg">
+        <p class="role"></p>
+        <div class="bubble"></div>
+      </article>
+    </template>
+
+    <script src="./app.js"></script>
+  </body>
+</html>

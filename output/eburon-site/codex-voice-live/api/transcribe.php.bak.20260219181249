@@ -1,0 +1,74 @@
+<?php
+
+declare(strict_types=1);
+
+require __DIR__ . '/common.php';
+
+require_post();
+require_client_token_if_configured();
+
+$key = get_openai_api_key();
+if ($key === '') {
+    send_json(['ok' => false, 'error' => 'OpenAI key is missing on server'], 500);
+}
+
+if (!isset($_FILES['audio']) || !is_array($_FILES['audio'])) {
+    send_json(['ok' => false, 'error' => 'Missing audio file'], 400);
+}
+
+$audio = $_FILES['audio'];
+if (($audio['error'] ?? UPLOAD_ERR_OK) !== UPLOAD_ERR_OK) {
+    send_json(['ok' => false, 'error' => 'Upload failed'], 400);
+}
+
+$tmpName = (string)($audio['tmp_name'] ?? '');
+if ($tmpName === '' || !is_uploaded_file($tmpName)) {
+    send_json(['ok' => false, 'error' => 'Invalid uploaded file'], 400);
+}
+
+$modelCandidates = ['gpt-4o-mini-transcribe', 'whisper-1'];
+
+foreach ($modelCandidates as $model) {
+    $ch = curl_init('https://api.openai.com/v1/audio/transcriptions');
+    $postFields = [
+        'model' => $model,
+        'language' => 'en',
+        'response_format' => 'json',
+        'file' => new CURLFile($tmpName, (string)($audio['type'] ?? 'audio/webm'), (string)($audio['name'] ?? 'recording.webm')),
+    ];
+
+    curl_setopt_array($ch, [
+        CURLOPT_POST => true,
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_HTTPHEADER => [
+            'Authorization: Bearer ' . $key,
+        ],
+        CURLOPT_POSTFIELDS => $postFields,
+        CURLOPT_TIMEOUT => 120,
+    ]);
+
+    $body = curl_exec($ch);
+    $error = curl_error($ch);
+    $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    curl_close($ch);
+
+    if ($body === false) {
+        continue;
+    }
+
+    $json = json_decode($body, true);
+    if (!is_array($json)) {
+        continue;
+    }
+
+    if ($code >= 200 && $code < 300) {
+        $text = trim((string)($json['text'] ?? ''));
+        send_json([
+            'ok' => true,
+            'model' => $model,
+            'text' => $text,
+        ]);
+    }
+}
+
+send_json(['ok' => false, 'error' => 'Transcription request failed'], 502);

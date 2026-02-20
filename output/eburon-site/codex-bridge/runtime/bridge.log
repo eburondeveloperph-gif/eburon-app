@@ -1,0 +1,4 @@
+[codex-bridge] listening on http://127.0.0.1:3307
+[codex-bridge] workspace=/Users/master/all-claworks
+[codex-bridge] codex_bin=/Applications/Codex.app/Contents/Resources/codex
+[codex-bridge] token_protected=true

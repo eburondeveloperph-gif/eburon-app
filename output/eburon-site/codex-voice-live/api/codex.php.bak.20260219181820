@@ -1,0 +1,72 @@
+<?php
+
+declare(strict_types=1);
+
+require __DIR__ . '/common.php';
+
+require_post();
+require_client_token_if_configured();
+
+$key = get_openai_api_key();
+if ($key === '') {
+    send_json(['ok' => false, 'error' => 'OpenAI key is missing on server'], 500);
+}
+
+$raw = file_get_contents('php://input');
+$data = json_decode((string)$raw, true);
+if (!is_array($data)) {
+    send_json(['ok' => false, 'error' => 'Invalid JSON body'], 400);
+}
+
+$text = trim((string)($data['text'] ?? ''));
+if ($text === '') {
+    send_json(['ok' => false, 'error' => 'Missing text'], 400);
+}
+
+if (mb_strlen($text) > 8000) {
+    send_json(['ok' => false, 'error' => 'Text too long'], 413);
+}
+
+$model = getenv('OPENAI_CODEX_MODEL') ?: 'gpt-5-codex';
+
+$payload = [
+    'model' => $model,
+    'input' => [
+        [
+            'role' => 'system',
+            'content' => 'You are Codex assistant for Eburon. Give concise, actionable replies for mobile voice interactions.',
+        ],
+        [
+            'role' => 'user',
+            'content' => $text,
+        ],
+    ],
+    'max_output_tokens' => 600,
+];
+
+$result = curl_json(
+    'https://api.openai.com/v1/responses',
+    [
+        'Authorization: Bearer ' . $key,
+        'Content-Type: application/json',
+    ],
+    $payload
+);
+
+if (!$result['ok']) {
+    send_json([
+        'ok' => false,
+        'error' => $result['error'] ?? 'Codex request failed',
+        'status' => $result['status'] ?? 500,
+    ], 502);
+}
+
+$apiData = $result['data'];
+$reply = extract_output_text($apiData);
+
+send_json([
+    'ok' => true,
+    'model' => $model,
+    'responseId' => $apiData['id'] ?? null,
+    'reply' => $reply,
+]);

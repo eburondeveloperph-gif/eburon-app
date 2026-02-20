@@ -1,0 +1,440 @@
+(() => {
+  const chatList = document.getElementById("chatList");
+  const chatScroll = document.getElementById("chatScroll");
+  const composerInput = document.getElementById("composerInput");
+  const sendBtn = document.getElementById("sendBtn");
+  const quickButtons = Array.from(document.querySelectorAll(".quick-btn"));
+
+  const recordBtn = document.getElementById("recordBtn");
+  const transcribeBtn = document.getElementById("transcribeBtn");
+  const timerEl = document.getElementById("timer");
+  const audioPreview = document.getElementById("audioPreview");
+  const autoSendVoiceEl = document.getElementById("autoSendVoice");
+
+  const netStatusEl = document.getElementById("netStatus");
+  const liveStateEl = document.getElementById("liveState");
+  const settingsBtn = document.getElementById("settingsBtn");
+  const settingsPanel = document.getElementById("settingsPanel");
+  const clientTokenEl = document.getElementById("clientToken");
+  const healthBtn = document.getElementById("healthBtn");
+
+  let mediaRecorder = null;
+  let audioChunks = [];
+  let audioBlob = null;
+  let timerId = null;
+  let startedAt = 0;
+  let requestInFlight = false;
+  let transcribeInFlight = false;
+
+  const stamp = () =>
+    new Date().toLocaleTimeString([], {
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+
+  const scrollToBottom = () => {
+    chatScroll.scrollTop = chatScroll.scrollHeight;
+  };
+
+  const resizeComposer = () => {
+    composerInput.style.height = "auto";
+    composerInput.style.height = `${Math.min(composerInput.scrollHeight, 160)}px`;
+  };
+
+  const headersWithToken = () => {
+    const token = clientTokenEl.value.trim();
+    return token ? { "X-Client-Token": token } : {};
+  };
+
+  const setLiveState = (text, tone = "") => {
+    liveStateEl.textContent = text;
+    liveStateEl.classList.remove("ok", "busy", "bad");
+    if (tone) {
+      liveStateEl.classList.add(tone);
+    }
+  };
+
+  const setNetworkState = (healthy, detail = "") => {
+    if (healthy) {
+      netStatusEl.textContent = "Cloud Connected";
+      netStatusEl.classList.remove("bad");
+      netStatusEl.classList.add("ok");
+      return;
+    }
+
+    netStatusEl.textContent = detail ? `API Error: ${detail}` : "API Error";
+    netStatusEl.classList.remove("ok");
+    netStatusEl.classList.add("bad");
+  };
+
+  const addMessage = (role, text) => {
+    const li = document.createElement("li");
+    li.className = `msg ${role}`;
+
+    const bubble = document.createElement("article");
+    bubble.className = "bubble";
+
+    const body = document.createElement("p");
+    body.className = "body";
+    body.textContent = text;
+
+    const meta = document.createElement("span");
+    meta.className = "meta";
+    meta.textContent = stamp();
+
+    bubble.append(body, meta);
+    li.appendChild(bubble);
+    chatList.appendChild(li);
+    scrollToBottom();
+  };
+
+  const checkApiHealth = async (announce = false) => {
+    try {
+      const res = await fetch("./api/health.php", { headers: headersWithToken() });
+      const json = await res.json();
+
+      if (!res.ok || !json.ok) {
+        throw new Error(json.error || "Health check failed");
+      }
+
+      setNetworkState(true);
+      if (announce) {
+        addMessage("system", "API status: healthy and reachable.");
+      }
+      return true;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      setNetworkState(false, message);
+      if (announce) {
+        addMessage("system", `API status failed: ${message}`);
+      }
+      return false;
+    }
+  };
+
+  const parseCommand = (rawInput) => {
+    const text = rawInput.trim();
+
+    if (!text) {
+      return { command: "", arg: "", implicit: false };
+    }
+
+    if (!text.startsWith("/")) {
+      return { command: "codex", arg: text, implicit: true };
+    }
+
+    const firstSpace = text.indexOf(" ");
+    const command = (firstSpace === -1 ? text.slice(1) : text.slice(1, firstSpace)).toLowerCase();
+    const arg = firstSpace === -1 ? "" : text.slice(firstSpace + 1).trim();
+
+    return { command, arg, implicit: false };
+  };
+
+  const askCodex = async (prompt) => {
+    if (requestInFlight) {
+      addMessage("system", "A Codex request is already running. Please wait.");
+      return;
+    }
+
+    requestInFlight = true;
+    sendBtn.disabled = true;
+    setLiveState("Codex thinking...", "busy");
+
+    try {
+      const res = await fetch("./api/codex.php", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...headersWithToken(),
+        },
+        body: JSON.stringify({ text: prompt }),
+      });
+
+      const json = await res.json();
+      if (!res.ok || !json.ok) {
+        throw new Error(json.error || "Codex request failed");
+      }
+
+      const reply = (json.reply || "").trim() || "(No response text returned.)";
+      addMessage("assistant", reply);
+      setLiveState("Idle", "ok");
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      addMessage("assistant", `Codex API error: ${message}`);
+      setLiveState("Error", "bad");
+    } finally {
+      requestInFlight = false;
+      sendBtn.disabled = false;
+    }
+  };
+
+  const runCommand = async (rawInput) => {
+    const parsed = parseCommand(rawInput);
+
+    if (!parsed.command) {
+      return;
+    }
+
+    switch (parsed.command) {
+      case "help":
+        addMessage(
+          "assistant",
+          [
+            "Commands:",
+            "/codex <prompt>  Send prompt to Codex",
+            "/status          Check API health",
+            "/clear           Clear chat messages",
+            "/help            Show command list",
+            "",
+            "Tip: plain text also routes to /codex automatically.",
+          ].join("\n")
+        );
+        break;
+
+      case "status":
+        await checkApiHealth(true);
+        break;
+
+      case "clear":
+        chatList.innerHTML = "";
+        addMessage("system", "Chat cleared.");
+        break;
+
+      case "codex":
+        if (!parsed.arg) {
+          addMessage("assistant", "Usage: /codex <your message>");
+          break;
+        }
+        await askCodex(parsed.arg);
+        break;
+
+      default:
+        addMessage("assistant", `Unknown command: /${parsed.command}\nUse /help for available commands.`);
+        break;
+    }
+  };
+
+  const sendComposer = async () => {
+    const raw = composerInput.value.trim();
+    if (!raw) {
+      return;
+    }
+
+    const parsed = parseCommand(raw);
+    const echo = parsed.implicit ? `/codex ${parsed.arg}` : raw;
+    addMessage("user", echo);
+
+    composerInput.value = "";
+    resizeComposer();
+
+    await runCommand(raw);
+  };
+
+  const mmss = (ms) => {
+    const total = Math.max(0, Math.floor(ms / 1000));
+    const minutes = String(Math.floor(total / 60)).padStart(2, "0");
+    const seconds = String(total % 60).padStart(2, "0");
+    return `${minutes}:${seconds}`;
+  };
+
+  const updateTimer = () => {
+    timerEl.textContent = mmss(Date.now() - startedAt);
+  };
+
+  const setRecordingUi = (recording) => {
+    recordBtn.classList.toggle("is-recording", recording);
+    recordBtn.textContent = recording ? "Stop Recording" : "Start Recording";
+  };
+
+  const startRecording = async () => {
+    if (!navigator.mediaDevices || !window.MediaRecorder) {
+      addMessage("system", "This browser does not support recording.");
+      return;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      audioChunks = [];
+      audioBlob = null;
+      audioPreview.hidden = true;
+      transcribeBtn.disabled = true;
+
+      mediaRecorder = new MediaRecorder(stream);
+      mediaRecorder.ondataavailable = (event) => {
+        if (event.data && event.data.size > 0) {
+          audioChunks.push(event.data);
+        }
+      };
+
+      mediaRecorder.onstop = () => {
+        audioBlob = new Blob(audioChunks, { type: mediaRecorder.mimeType || "audio/webm" });
+        audioPreview.src = URL.createObjectURL(audioBlob);
+        audioPreview.hidden = false;
+        transcribeBtn.disabled = false;
+        stream.getTracks().forEach((track) => track.stop());
+
+        addMessage("system", `Voice captured (${Math.round(audioBlob.size / 1024)} KB). Tap Transcribe.`);
+      };
+
+      mediaRecorder.start();
+      startedAt = Date.now();
+      timerId = window.setInterval(updateTimer, 250);
+      updateTimer();
+      setRecordingUi(true);
+      addMessage("system", "Recording started.");
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      addMessage("system", `Microphone access failed: ${message}`);
+    }
+  };
+
+  const stopRecording = () => {
+    if (!mediaRecorder) {
+      return;
+    }
+
+    mediaRecorder.stop();
+    mediaRecorder = null;
+
+    if (timerId) {
+      window.clearInterval(timerId);
+      timerId = null;
+    }
+
+    timerEl.textContent = "00:00";
+    setRecordingUi(false);
+    addMessage("system", "Recording stopped.");
+  };
+
+  const transcribeAudio = async () => {
+    if (!audioBlob || transcribeInFlight) {
+      return;
+    }
+
+    transcribeInFlight = true;
+    transcribeBtn.disabled = true;
+    setLiveState("Transcribing...", "busy");
+
+    const form = new FormData();
+    const ext = (audioBlob.type || "audio/webm").includes("mp4") ? "m4a" : "webm";
+    form.append("audio", audioBlob, `recording.${ext}`);
+
+    try {
+      const res = await fetch("./api/transcribe.php", {
+        method: "POST",
+        body: form,
+        headers: headersWithToken(),
+      });
+
+      const json = await res.json();
+      if (!res.ok || !json.ok) {
+        throw new Error(json.error || "Transcription failed");
+      }
+
+      const transcript = (json.text || "").trim();
+      if (!transcript) {
+        addMessage("system", "No speech detected in recording.");
+        setLiveState("Idle", "ok");
+        return;
+      }
+
+      const command = `/codex ${transcript}`;
+      addMessage("user", command);
+
+      if (autoSendVoiceEl.checked) {
+        await runCommand(command);
+      } else {
+        composerInput.value = command;
+        resizeComposer();
+        composerInput.focus();
+        addMessage("system", "Transcript inserted. Tap Send when ready.");
+      }
+
+      setLiveState("Idle", "ok");
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      addMessage("assistant", `Transcription error: ${message}`);
+      setLiveState("Error", "bad");
+    } finally {
+      transcribeInFlight = false;
+      transcribeBtn.disabled = !audioBlob;
+    }
+  };
+
+  sendBtn.addEventListener("click", () => {
+    void sendComposer();
+  });
+
+  composerInput.addEventListener("input", resizeComposer);
+
+  composerInput.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" && !event.shiftKey) {
+      event.preventDefault();
+      void sendComposer();
+    }
+  });
+
+  quickButtons.forEach((button) => {
+    button.addEventListener("click", () => {
+      const command = button.dataset.command || "";
+      const action = button.dataset.action || "fill";
+
+      if (!command) {
+        return;
+      }
+
+      if (action === "run") {
+        addMessage("user", command);
+        void runCommand(command);
+        return;
+      }
+
+      composerInput.value = command;
+      resizeComposer();
+      composerInput.focus();
+    });
+  });
+
+  recordBtn.addEventListener("click", () => {
+    if (mediaRecorder) {
+      stopRecording();
+    } else {
+      void startRecording();
+    }
+  });
+
+  transcribeBtn.addEventListener("click", () => {
+    void transcribeAudio();
+  });
+
+  settingsBtn.addEventListener("click", () => {
+    settingsPanel.open = !settingsPanel.open;
+  });
+
+  healthBtn.addEventListener("click", () => {
+    void checkApiHealth(true);
+  });
+
+  clientTokenEl.value = localStorage.getItem("codexVoiceClientToken") || "";
+  clientTokenEl.addEventListener("change", () => {
+    localStorage.setItem("codexVoiceClientToken", clientTokenEl.value.trim());
+  });
+
+  autoSendVoiceEl.checked = (localStorage.getItem("codexVoiceAutoSend") || "1") === "1";
+  autoSendVoiceEl.addEventListener("change", () => {
+    localStorage.setItem("codexVoiceAutoSend", autoSendVoiceEl.checked ? "1" : "0");
+  });
+
+  const welcomeLines = [
+    "OpenClaw messenger online. Use /codex to run commands.",
+    "Recorder flow: Start Recording -> Transcribe -> auto-send to Codex.",
+    "Type plain text and it will route as /codex automatically.",
+  ];
+  addMessage("assistant", welcomeLines.join("\n"));
+
+  resizeComposer();
+  void checkApiHealth(false);
+  window.setInterval(() => {
+    void checkApiHealth(false);
+  }, 90000);
+})();

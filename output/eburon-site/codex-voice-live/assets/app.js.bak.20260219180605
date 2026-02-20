@@ -1,0 +1,197 @@
+(() => {
+  const recordBtn = document.getElementById("recordBtn");
+  const transcribeBtn = document.getElementById("transcribeBtn");
+  const sendBtn = document.getElementById("sendBtn");
+  const timerEl = document.getElementById("timer");
+  const transcriptEl = document.getElementById("transcript");
+  const replyEl = document.getElementById("reply");
+  const replyStatusEl = document.getElementById("replyStatus");
+  const logList = document.getElementById("logList");
+  const audioPreview = document.getElementById("audioPreview");
+  const autoSendEl = document.getElementById("autoSend");
+  const netStatus = document.getElementById("netStatus");
+  const clientTokenEl = document.getElementById("clientToken");
+
+  let mediaRecorder = null;
+  let chunks = [];
+  let blob = null;
+  let timerId = null;
+  let startedAt = 0;
+
+  const addLog = (msg) => {
+    const li = document.createElement("li");
+    const stamp = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    li.textContent = `[${stamp}] ${msg}`;
+    logList.prepend(li);
+    if (logList.childElementCount > 20) {
+      logList.removeChild(logList.lastChild);
+    }
+  };
+
+  const mmss = (ms) => {
+    const total = Math.max(0, Math.floor(ms / 1000));
+    const m = String(Math.floor(total / 60)).padStart(2, "0");
+    const s = String(total % 60).padStart(2, "0");
+    return `${m}:${s}`;
+  };
+
+  const updateTimer = () => {
+    timerEl.textContent = mmss(Date.now() - startedAt);
+  };
+
+  const setRecordingUi = (on) => {
+    recordBtn.classList.toggle("is-recording", on);
+    recordBtn.textContent = on ? "Stop Recording" : "Start Recording";
+  };
+
+  const headersWithToken = () => {
+    const token = clientTokenEl.value.trim();
+    return token ? { "X-Client-Token": token } : {};
+  };
+
+  const checkApiHealth = async () => {
+    try {
+      const res = await fetch("./api/health.php", { headers: headersWithToken() });
+      const json = await res.json();
+      if (!res.ok || !json.ok) throw new Error(json.error || "health failed");
+      netStatus.textContent = "Cloud Connected";
+      netStatus.classList.remove("status-bad");
+      netStatus.classList.add("status-ok");
+      addLog("API health check passed.");
+    } catch (err) {
+      netStatus.textContent = "API Error";
+      netStatus.classList.remove("status-ok");
+      netStatus.classList.add("status-bad");
+      addLog(`API health check failed: ${err.message}`);
+    }
+  };
+
+  const startRecording = async () => {
+    if (!navigator.mediaDevices || !window.MediaRecorder) {
+      addLog("Recording is not supported on this browser.");
+      alert("This browser does not support recording.");
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      chunks = [];
+      blob = null;
+      mediaRecorder = new MediaRecorder(stream);
+      mediaRecorder.ondataavailable = (event) => {
+        if (event.data?.size > 0) chunks.push(event.data);
+      };
+      mediaRecorder.onstop = () => {
+        blob = new Blob(chunks, { type: mediaRecorder.mimeType || "audio/webm" });
+        const url = URL.createObjectURL(blob);
+        audioPreview.src = url;
+        audioPreview.hidden = false;
+        transcribeBtn.disabled = false;
+        sendBtn.disabled = true;
+        stream.getTracks().forEach((t) => t.stop());
+        addLog(`Recording captured (${Math.round(blob.size / 1024)} KB).`);
+      };
+      mediaRecorder.start();
+      startedAt = Date.now();
+      timerId = setInterval(updateTimer, 250);
+      updateTimer();
+      setRecordingUi(true);
+      addLog("Recording started.");
+    } catch (err) {
+      addLog(`Microphone denied or unavailable: ${err.message}`);
+      alert("Microphone access failed.");
+    }
+  };
+
+  const stopRecording = () => {
+    if (!mediaRecorder) return;
+    mediaRecorder.stop();
+    mediaRecorder = null;
+    clearInterval(timerId);
+    timerId = null;
+    timerEl.textContent = "00:00";
+    setRecordingUi(false);
+    addLog("Recording stopped.");
+  };
+
+  const transcribe = async () => {
+    if (!blob) return;
+    transcribeBtn.disabled = true;
+    replyStatusEl.textContent = "transcribing...";
+    addLog("Uploading audio for transcription.");
+
+    const form = new FormData();
+    const ext = (blob.type || "audio/webm").includes("mp4") ? "m4a" : "webm";
+    form.append("audio", blob, `recording.${ext}`);
+
+    try {
+      const res = await fetch("./api/transcribe.php", {
+        method: "POST",
+        body: form,
+        headers: headersWithToken(),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok) throw new Error(json.error || "transcription failed");
+
+      transcriptEl.value = json.text || "";
+      sendBtn.disabled = !transcriptEl.value.trim();
+      replyStatusEl.textContent = "transcribed";
+      addLog("Transcription complete.");
+
+      if (autoSendEl.checked && transcriptEl.value.trim()) {
+        await sendToCodex();
+      }
+    } catch (err) {
+      replyStatusEl.textContent = "error";
+      addLog(`Transcription error: ${err.message}`);
+      alert(`Transcription failed: ${err.message}`);
+    } finally {
+      transcribeBtn.disabled = false;
+    }
+  };
+
+  const sendToCodex = async () => {
+    const text = transcriptEl.value.trim();
+    if (!text) return;
+
+    sendBtn.disabled = true;
+    replyStatusEl.textContent = "thinking...";
+    replyEl.textContent = "Sending to Codex...";
+    addLog("Sending transcript to Codex.");
+
+    try {
+      const res = await fetch("./api/codex.php", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...headersWithToken(),
+        },
+        body: JSON.stringify({ text }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok) throw new Error(json.error || "codex request failed");
+      replyEl.textContent = json.reply || "(No reply text returned.)";
+      replyStatusEl.textContent = "done";
+      addLog("Codex reply received.");
+    } catch (err) {
+      replyStatusEl.textContent = "error";
+      replyEl.textContent = `Error: ${err.message}`;
+      addLog(`Codex error: ${err.message}`);
+    } finally {
+      sendBtn.disabled = false;
+    }
+  };
+
+  recordBtn.addEventListener("click", () => {
+    if (mediaRecorder) stopRecording();
+    else startRecording();
+  });
+  transcribeBtn.addEventListener("click", transcribe);
+  sendBtn.addEventListener("click", sendToCodex);
+
+  clientTokenEl.value = localStorage.getItem("codexVoiceClientToken") || "";
+  clientTokenEl.addEventListener("change", () => {
+    localStorage.setItem("codexVoiceClientToken", clientTokenEl.value.trim());
+  });
+
+  checkApiHealth();
+})();

@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>OpenClaw Messenger | Eburon Codex Voice</title>
+  <meta name="description" content="Mobile-first messenger UI with /codex commands and voice recorder for Eburon." />
+  <link rel="stylesheet" href="./assets/app.css?v=2" />
+</head>
+<body>
+  <main class="shell">
+    <header class="topbar">
+      <div class="brand">
+        <span class="mark">OC</span>
+        <div class="brand-text">
+          <strong>OpenClaw Messenger</strong>
+          <small>Eburon Codex direct line</small>
+        </div>
+      </div>
+      <div class="top-actions">
+        <span id="netStatus" class="status-chip ok">Cloud Connected</span>
+        <span id="liveState" class="status-chip">Idle</span>
+        <button id="settingsBtn" class="btn-ghost" type="button" aria-label="Toggle settings">Settings</button>
+      </div>
+    </header>
+
+    <section id="chatScroll" class="chat-scroll" aria-live="polite">
+      <ul id="chatList" class="chat-list"></ul>
+    </section>
+
+    <section class="quick-row">
+      <button class="quick-btn" data-command="/help" data-action="run" type="button">/help</button>
+      <button class="quick-btn" data-command="/status" data-action="run" type="button">/status</button>
+      <button class="quick-btn" data-command="/clear" data-action="run" type="button">/clear</button>
+      <button class="quick-btn accent" data-command="/codex " data-action="fill" type="button">/codex</button>
+      <label class="switch">
+        <input id="autoSendVoice" type="checkbox" checked />
+        <span>Auto-send voice</span>
+      </label>
+    </section>
+
+    <section class="recorder">
+      <div class="recorder-main">
+        <button id="recordBtn" class="btn-record" type="button">Start Recording</button>
+        <div id="timer" class="timer">00:00</div>
+        <button id="transcribeBtn" class="btn-soft" type="button" disabled>Transcribe</button>
+      </div>
+      <audio id="audioPreview" controls hidden></audio>
+    </section>
+
+    <footer class="composer">
+      <textarea id="composerInput" rows="1" placeholder="Type /codex build me... or just type your message"></textarea>
+      <button id="sendBtn" class="btn-send" type="button">Send</button>
+    </footer>
+
+    <details id="settingsPanel" class="settings">
+      <summary>Connection Settings</summary>
+      <div class="settings-body">
+        <label for="clientToken">Client token (optional)</label>
+        <input id="clientToken" type="password" autocomplete="off" placeholder="Only if token protection is enabled" />
+        <button id="healthBtn" class="btn-soft" type="button">Recheck API</button>
+      </div>
+    </details>
+  </main>
+
+  <script src="./assets/app.js?v=2" defer></script>
+</body>
+</html>

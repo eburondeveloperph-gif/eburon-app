@@ -1,0 +1,158 @@
+<?php
+
+declare(strict_types=1);
+
+require __DIR__ . '/common.php';
+
+function send_twiml(string $message, int $status = 200): never {
+    http_response_code($status);
+    header('Content-Type: text/xml; charset=utf-8');
+
+    $safe = htmlspecialchars($message, ENT_XML1 | ENT_COMPAT, 'UTF-8');
+
+    echo '<?xml version="1.0" encoding="UTF-8"?>';
+    echo '<Response><Message>' . $safe . '</Message></Response>';
+    exit;
+}
+
+function get_twilio_auth_token(): string {
+    $candidates = [
+        getenv('TWILIO_AUTH_TOKEN') ?: '',
+        trim((string)@file_get_contents('/home/u420196963/.twilio_auth_token')),
+        trim((string)@file_get_contents('/home/u420196963/.config/eburon/twilio_auth_token')),
+    ];
+
+    foreach ($candidates as $value) {
+        if ($value !== '') {
+            return $value;
+        }
+    }
+
+    return '';
+}
+
+function current_request_url(): string {
+    $proto = 'http';
+
+    if (!empty($_SERVER['HTTP_X_FORWARDED_PROTO'])) {
+        $proto = strtolower((string)$_SERVER['HTTP_X_FORWARDED_PROTO']);
+    } elseif (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') {
+        $proto = 'https';
+    }
+
+    $host = (string)($_SERVER['HTTP_HOST'] ?? '');
+    $uri = (string)($_SERVER['REQUEST_URI'] ?? '/');
+
+    return $proto . '://' . $host . $uri;
+}
+
+function verify_twilio_signature_if_configured(): void {
+    $token = get_twilio_auth_token();
+    if ($token === '') {
+        return;
+    }
+
+    $provided = trim((string)($_SERVER['HTTP_X_TWILIO_SIGNATURE'] ?? ''));
+    if ($provided === '') {
+        send_twiml('Unauthorized', 401);
+    }
+
+    $params = $_POST;
+    ksort($params, SORT_STRING);
+
+    $data = current_request_url();
+    foreach ($params as $key => $value) {
+        if (is_array($value)) {
+            continue;
+        }
+        $data .= (string)$key . (string)$value;
+    }
+
+    $expected = base64_encode(hash_hmac('sha1', $data, $token, true));
+
+    if (!hash_equals($expected, $provided)) {
+        send_twiml('Unauthorized', 401);
+    }
+}
+
+function parse_codex_command(string $body): array {
+    $body = trim($body);
+    if ($body === '') {
+        return [false, ''];
+    }
+
+    if (!preg_match('/^\/codex(?:\s+(.*))?$/is', $body, $match)) {
+        return [false, ''];
+    }
+
+    return [true, trim((string)($match[1] ?? ''))];
+}
+
+if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
+    send_twiml('Send /codex followed by your message.');
+}
+
+verify_twilio_signature_if_configured();
+
+$incomingBody = trim((string)($_POST['Body'] ?? ''));
+[$isCodexCommand, $prompt] = parse_codex_command($incomingBody);
+
+if (!$isCodexCommand) {
+    send_twiml('Use /codex <message> to talk to Codex.');
+}
+
+if ($prompt === '') {
+    send_twiml('Usage: /codex <your message>');
+}
+
+if (mb_strlen($prompt) > 5000) {
+    send_twiml('Message too long. Keep it under 5000 characters.');
+}
+
+$key = get_openai_api_key();
+if ($key === '') {
+    send_twiml('OpenClaw is not configured yet: OpenAI key missing on server.');
+}
+
+$model = getenv('OPENAI_CODEX_MODEL') ?: 'gpt-5-codex';
+$from = trim((string)($_POST['From'] ?? 'unknown'));
+
+$payload = [
+    'model' => $model,
+    'input' => [
+        [
+            'role' => 'system',
+            'content' => 'You are OpenClaw Codex on WhatsApp. Reply clearly and concisely. Keep messages short for chat. Light humor is allowed when natural.',
+        ],
+        [
+            'role' => 'user',
+            'content' => "Sender: {$from}\nMessage: {$prompt}",
+        ],
+    ],
+    'max_output_tokens' => 500,
+];
+
+$result = curl_json(
+    'https://api.openai.com/v1/responses',
+    [
+        'Authorization: Bearer ' . $key,
+        'Content-Type: application/json',
+    ],
+    $payload
+);
+
+if (!$result['ok']) {
+    $error = trim((string)($result['error'] ?? 'Codex request failed'));
+    send_twiml('Codex API error: ' . $error);
+}
+
+$reply = trim(extract_output_text((array)$result['data']));
+if ($reply === '') {
+    $reply = 'No response text returned by Codex.';
+}
+
+if (mb_strlen($reply) > 1400) {
+    $reply = mb_substr($reply, 0, 1397) . '...';
+}
+
+send_twiml($reply);

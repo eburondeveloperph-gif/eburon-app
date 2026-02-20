@@ -1,0 +1,228 @@
+<?php
+
+declare(strict_types=1);
+
+require __DIR__ . '/common.php';
+
+function get_ollama_base_url(): string {
+    $candidates = [
+        getenv('OLLAMA_OPENAI_BASE_URL') ?: '',
+        getenv('OLLAMA_BASE_URL') ?: '',
+        trim((string)@file_get_contents('/home/u420196963/.ollama_base_url')),
+        trim((string)@file_get_contents('/home/u420196963/.config/eburon/ollama_base_url')),
+    ];
+
+    foreach ($candidates as $value) {
+        if ($value !== '') {
+            return rtrim($value, '/');
+        }
+    }
+
+    return '';
+}
+
+function get_ollama_api_key(): string {
+    $candidates = [
+        getenv('OLLAMA_API_KEY') ?: '',
+        trim((string)@file_get_contents('/home/u420196963/.ollama_api_key')),
+        trim((string)@file_get_contents('/home/u420196963/.config/eburon/ollama_api_key')),
+    ];
+
+    foreach ($candidates as $value) {
+        if ($value !== '') {
+            return $value;
+        }
+    }
+
+    return '';
+}
+
+function get_ollama_model(): string {
+    $candidates = [
+        getenv('OLLAMA_MODEL') ?: '',
+        trim((string)@file_get_contents('/home/u420196963/.ollama_model')),
+        trim((string)@file_get_contents('/home/u420196963/.config/eburon/ollama_model')),
+    ];
+
+    foreach ($candidates as $value) {
+        if ($value !== '') {
+            return $value;
+        }
+    }
+
+    return 'llama3.1:8b';
+}
+
+function extract_chat_completion_text(array $response): string {
+    $choices = $response['choices'] ?? null;
+    if (!is_array($choices) || !isset($choices[0]) || !is_array($choices[0])) {
+        return '';
+    }
+
+    $message = $choices[0]['message'] ?? null;
+    if (!is_array($message)) {
+        return '';
+    }
+
+    $content = $message['content'] ?? '';
+    if (is_string($content)) {
+        return trim($content);
+    }
+
+    if (is_array($content)) {
+        $parts = [];
+        foreach ($content as $item) {
+            if (!is_array($item)) {
+                continue;
+            }
+            if (isset($item['text']) && is_string($item['text'])) {
+                $parts[] = $item['text'];
+            }
+        }
+        return trim(implode("\n", $parts));
+    }
+
+    return '';
+}
+
+function humanize_with_ollama(string $baseUrl, string $apiKey, string $model, string $rawText): array {
+    $headers = ['Content-Type: application/json'];
+    if ($apiKey !== '') {
+        $headers[] = 'Authorization: Bearer ' . $apiKey;
+    }
+
+    $payload = [
+        'model' => $model,
+        'messages' => [
+            [
+                'role' => 'system',
+                'content' => 'Rewrite the user message into a clear, natural, human-like command for a coding assistant. Keep the original intent exactly. Return only the rewritten command text.',
+            ],
+            [
+                'role' => 'user',
+                'content' => $rawText,
+            ],
+        ],
+        'temperature' => 0.35,
+        'max_tokens' => 260,
+    ];
+
+    $result = curl_json($baseUrl . '/v1/chat/completions', $headers, $payload);
+    if (!$result['ok']) {
+        return [
+            'ok' => false,
+            'error' => (string)($result['error'] ?? 'Ollama rewrite failed'),
+        ];
+    }
+
+    $text = extract_chat_completion_text((array)$result['data']);
+    if ($text === '') {
+        return [
+            'ok' => false,
+            'error' => 'Ollama rewrite returned empty text',
+        ];
+    }
+
+    return [
+        'ok' => true,
+        'text' => $text,
+        'model' => $model,
+    ];
+}
+
+require_post();
+require_client_token_if_configured();
+
+$raw = file_get_contents('php://input');
+$data = json_decode((string)$raw, true);
+if (!is_array($data)) {
+    send_json(['ok' => false, 'error' => 'Invalid JSON body'], 400);
+}
+
+$text = trim((string)($data['text'] ?? ''));
+if ($text === '') {
+    send_json(['ok' => false, 'error' => 'Missing text'], 400);
+}
+
+if (mb_strlen($text) > 8000) {
+    send_json(['ok' => false, 'error' => 'Text too long'], 413);
+}
+
+$key = get_openai_api_key();
+if ($key === '') {
+    send_json(['ok' => false, 'error' => 'OpenAI key is missing on server'], 500);
+}
+
+$brainProvider = 'none';
+$brainModel = null;
+$brainError = null;
+$codexInput = $text;
+
+$ollamaBaseUrl = get_ollama_base_url();
+if ($ollamaBaseUrl !== '') {
+    $ollamaModel = get_ollama_model();
+    $ollamaKey = get_ollama_api_key();
+
+    $brain = humanize_with_ollama($ollamaBaseUrl, $ollamaKey, $ollamaModel, $text);
+    if (($brain['ok'] ?? false) === true) {
+        $codexInput = trim((string)($brain['text'] ?? ''));
+        if ($codexInput === '') {
+            $codexInput = $text;
+            $brainError = 'Empty rewritten prompt from Ollama';
+        } else {
+            $brainProvider = 'ollama';
+            $brainModel = $ollamaModel;
+        }
+    } else {
+        $brainError = (string)($brain['error'] ?? 'Ollama rewrite failed');
+    }
+}
+
+$model = getenv('OPENAI_CODEX_MODEL') ?: 'gpt-5-codex';
+
+$payload = [
+    'model' => $model,
+    'input' => [
+        [
+            'role' => 'system',
+            'content' => 'You are Codex assistant for Eburon. Give concise, actionable replies for mobile and chat interactions.',
+        ],
+        [
+            'role' => 'user',
+            'content' => $codexInput,
+        ],
+    ],
+    'max_output_tokens' => 600,
+];
+
+$result = curl_json(
+    'https://api.openai.com/v1/responses',
+    [
+        'Authorization: Bearer ' . $key,
+        'Content-Type: application/json',
+    ],
+    $payload
+);
+
+if (!$result['ok']) {
+    send_json([
+        'ok' => false,
+        'error' => $result['error'] ?? 'Codex request failed',
+        'status' => $result['status'] ?? 500,
+    ], 502);
+}
+
+$apiData = (array)$result['data'];
+$reply = extract_output_text($apiData);
+
+send_json([
+    'ok' => true,
+    'model' => $model,
+    'responseId' => $apiData['id'] ?? null,
+    'reply' => $reply,
+    'brainProvider' => $brainProvider,
+    'brainModel' => $brainModel,
+    'brainUsed' => $brainProvider === 'ollama',
+    'brainError' => $brainError,
+    'finalPrompt' => $codexInput,
+]);

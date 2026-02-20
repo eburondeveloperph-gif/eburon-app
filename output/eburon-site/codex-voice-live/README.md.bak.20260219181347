@@ -1,0 +1,80 @@
+# Eburon Codex Voice
+
+Mobile-first voice recorder + transcription + Codex reply.
+
+Live URL:
+- https://eburon.ai/codex-voice/
+
+## What it does
+- Records audio on mobile via `MediaRecorder`.
+- Sends audio to `api/transcribe.php` (OpenAI transcription).
+- Sends transcript to `api/codex.php` (OpenAI Responses + Codex model).
+- Works remotely (cloud-hosted), so not dependent on laptop uptime.
+
+## One-time server setup
+
+1. Set OpenAI key on server:
+```bash
+echo 'sk-REPLACE_WITH_YOUR_KEY' > /home/u420196963/.openai_api_key
+chmod 600 /home/u420196963/.openai_api_key
+```
+
+2. Optional: lock endpoint to your own client token:
+```bash
+echo 'your-private-mobile-token' > /home/u420196963/.codex_voice_token
+chmod 600 /home/u420196963/.codex_voice_token
+```
+Then enter the same token in app field: `Client token`.
+
+3. Optional: change Codex model:
+- Set env var `OPENAI_CODEX_MODEL` (default: `gpt-5-codex`).
+
+## Health check
+- `https://eburon.ai/codex-voice/api/health.php`
+
+If healthy, returns:
+```json
+{"ok":true,"service":"codex-voice","keyConfigured":true}
+```
+
+## WhatsApp `/codex` command (Twilio)
+
+Webhook endpoint:
+- `https://eburon.ai/codex-voice/api/whatsapp.php`
+
+Behavior:
+- User sends: `/codex <message>`
+- Bot replies with Codex output directly in WhatsApp.
+
+Twilio setup:
+1. In Twilio WhatsApp Sandbox/Number config, set incoming message webhook to:
+   - `https://eburon.ai/codex-voice/api/whatsapp.php`
+   - Method: `HTTP POST`
+2. (Recommended) enable request signature verification by saving Twilio Auth Token:
+```bash
+echo 'YOUR_TWILIO_AUTH_TOKEN' > /home/u420196963/.twilio_auth_token
+chmod 600 /home/u420196963/.twilio_auth_token
+```
+
+Local simulation:
+```bash
+curl -X POST https://eburon.ai/codex-voice/api/whatsapp.php \
+  -d 'Body=/codex give me a one-line project status' \
+  -d 'From=whatsapp:+10000000000'
+```
+
+## Messenger UI mode (mobile-first)
+
+Live:
+- `https://eburon.ai/codex-voice/`
+
+UI features:
+- Messenger-style chat bubbles.
+- Command input (`/codex`, `/status`, `/help`, `/clear`).
+- Plain text auto-routes to `/codex`.
+- Voice recorder -> transcribe -> optional auto-send to Codex.
+
+Typical usage:
+1. Type `/codex <message>` and send.
+2. Or tap **Start Recording**, then **Transcribe**.
+3. If **Auto-send voice** is on, transcript is sent immediately to Codex.

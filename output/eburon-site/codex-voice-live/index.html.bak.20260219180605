@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Eburon Codex Voice</title>
+  <meta name="description" content="Mobile-first voice recorder with OpenAI transcription and Codex connection." />
+  <link rel="stylesheet" href="./assets/app.css?v=1" />
+</head>
+<body>
+  <main class="app">
+    <header class="topbar">
+      <div class="badge">Eburon Codex Voice</div>
+      <div id="netStatus" class="status status-ok">Cloud Connected</div>
+    </header>
+
+    <section class="card hero">
+      <h1>Talk. Transcribe. Send to Codex.</h1>
+      <p>Works from your phone even when you are away from your laptop because requests go through your server to OpenAI Codex.</p>
+    </section>
+
+    <section class="card controls">
+      <div class="row">
+        <button id="recordBtn" class="btn btn-record" type="button">Start Recording</button>
+        <div class="timer" id="timer">00:00</div>
+      </div>
+      <audio id="audioPreview" controls class="audio" hidden></audio>
+      <div class="row compact">
+        <label class="switch">
+          <input id="autoSend" type="checkbox" checked />
+          <span>Auto-send to Codex after transcription</span>
+        </label>
+      </div>
+      <div class="row compact">
+        <label for="clientToken">Client token (optional)</label>
+        <input id="clientToken" type="password" placeholder="Only needed if server token protection is enabled" autocomplete="off" />
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="section-head">
+        <h2>Transcript</h2>
+        <button id="transcribeBtn" class="btn btn-secondary" type="button" disabled>Transcribe</button>
+      </div>
+      <textarea id="transcript" placeholder="Your transcription will appear here..." rows="6"></textarea>
+      <div class="row right">
+        <button id="sendBtn" class="btn" type="button" disabled>Send to Codex</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="section-head">
+        <h2>Codex Reply</h2>
+        <span id="replyStatus" class="muted">idle</span>
+      </div>
+      <pre id="reply" class="reply">Waiting for your first recording.</pre>
+    </section>
+
+    <section class="card logs">
+      <h2>Activity</h2>
+      <ul id="logList"></ul>
+    </section>
+  </main>
+
+  <script src="./assets/app.js?v=1" defer></script>
+</body>
+</html>

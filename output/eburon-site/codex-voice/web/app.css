@@ -1,0 +1,250 @@
+:root {
+  --bg: #061126;
+  --bg-soft: #122748;
+  --surface: #0f1f38;
+  --surface-2: #142c4e;
+  --ink: #e8f4ff;
+  --ink-dim: #9eb8d6;
+  --accent: #7bc8ff;
+  --accent-2: #42e3c6;
+  --user: #1f365c;
+  --assistant: #17344b;
+  --border: rgba(123, 200, 255, 0.25);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  min-height: 100%;
+  font-family: "Space Grotesk", sans-serif;
+  color: var(--ink);
+  background:
+    radial-gradient(1200px 600px at 5% -10%, rgba(66, 227, 198, 0.18), transparent 55%),
+    radial-gradient(900px 500px at 95% 10%, rgba(123, 200, 255, 0.25), transparent 50%),
+    linear-gradient(140deg, var(--bg) 0%, var(--bg-soft) 100%);
+}
+
+.app-shell {
+  max-width: 920px;
+  margin: 0 auto;
+  min-height: 100vh;
+  padding: 16px;
+  display: grid;
+  gap: 12px;
+  grid-template-rows: auto 1fr auto auto;
+}
+
+.topbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: rgba(12, 24, 44, 0.72);
+  backdrop-filter: blur(6px);
+}
+
+.topbar h1 {
+  margin: 2px 0 0;
+  font-size: 1.2rem;
+  letter-spacing: 0.02em;
+}
+
+.eyebrow {
+  margin: 0;
+  color: var(--ink-dim);
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.status-wrap {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  color: var(--ink-dim);
+  font-size: 0.85rem;
+}
+
+.dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  background: #6688a7;
+}
+
+.dot.busy {
+  background: var(--accent-2);
+  box-shadow: 0 0 14px rgba(66, 227, 198, 0.7);
+}
+
+.chat {
+  min-height: 45vh;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 14px;
+  background: rgba(10, 19, 35, 0.78);
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.msg {
+  max-width: 92%;
+}
+
+.msg .role {
+  margin: 0 0 4px;
+  font-size: 0.72rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-dim);
+}
+
+.msg .bubble {
+  padding: 11px 12px;
+  border-radius: 14px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.msg.user {
+  align-self: flex-end;
+}
+
+.msg.user .bubble {
+  background: linear-gradient(130deg, var(--user), #204577);
+  border: 1px solid rgba(123, 200, 255, 0.3);
+}
+
+.msg.assistant .bubble {
+  background: linear-gradient(130deg, var(--assistant), var(--surface-2));
+  border: 1px solid rgba(66, 227, 198, 0.25);
+}
+
+.msg.streaming .bubble {
+  position: relative;
+}
+
+.msg.streaming .bubble::after {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-left: 5px;
+  border-radius: 999px;
+  background: var(--accent);
+  animation: blink 0.9s infinite;
+}
+
+.logs {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: rgba(8, 18, 32, 0.7);
+}
+
+.logs summary {
+  padding: 10px 12px;
+  cursor: pointer;
+  color: var(--ink-dim);
+}
+
+.logs pre {
+  margin: 0;
+  max-height: 180px;
+  overflow: auto;
+  padding: 0 12px 12px;
+  color: #b9d2ed;
+  font-size: 0.78rem;
+  line-height: 1.35;
+}
+
+.composer {
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: rgba(13, 24, 43, 0.8);
+  padding: 10px;
+  display: grid;
+  gap: 10px;
+}
+
+.composer textarea {
+  width: 100%;
+  resize: vertical;
+  max-height: 220px;
+  border: 1px solid rgba(123, 200, 255, 0.3);
+  border-radius: 12px;
+  background: #10223e;
+  color: var(--ink);
+  padding: 11px;
+  font: inherit;
+}
+
+.composer textarea:focus {
+  outline: 2px solid rgba(123, 200, 255, 0.4);
+}
+
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.btn {
+  border: 0;
+  border-radius: 10px;
+  padding: 9px 13px;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.btn:disabled {
+  opacity: 0.65;
+  cursor: default;
+}
+
+.btn-primary {
+  color: #072137;
+  background: linear-gradient(120deg, var(--accent), var(--accent-2));
+}
+
+.btn-ghost {
+  color: var(--ink);
+  background: #1a3559;
+  border: 1px solid rgba(123, 200, 255, 0.3);
+}
+
+.btn-ghost.listening {
+  background: #2f6a7f;
+  border-color: rgba(66, 227, 198, 0.8);
+}
+
+@keyframes blink {
+  0%,
+  100% {
+    opacity: 0.2;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@media (min-width: 900px) {
+  .app-shell {
+    padding: 20px;
+    gap: 14px;
+  }
+
+  .topbar h1 {
+    font-size: 1.35rem;
+  }
+}

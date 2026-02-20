@@ -1,0 +1,22 @@
+<?php
+
+declare(strict_types=1);
+
+require __DIR__ . '/common.php';
+
+require_client_token_if_configured();
+$key = get_openai_api_key();
+
+if ($key === '') {
+    send_json([
+        'ok' => false,
+        'error' => 'OpenAI key not configured on server',
+        'hint' => 'Set OPENAI_API_KEY env var or create /home/u420196963/.openai_api_key',
+    ], 500);
+}
+
+send_json([
+    'ok' => true,
+    'service' => 'codex-voice',
+    'keyConfigured' => true,
+]);
